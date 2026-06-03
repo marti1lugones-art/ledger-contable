@@ -37,12 +37,15 @@ from ledger import (
     TransactionImbalanceError,
     create_account,
     engine,
+    get_audit_log,
     get_balance,
     init_db,
     record_transaction,
+    reverse_transaction,
 )
-from modelos import Account, Entry, Transaction
+from modelos import Account, AuditEventType, Entry, Transaction
 from schemas import (
+    AuditLogResponse,
     CuentaCreate,
     CuentaResponse,
     MovimientoResponse,
@@ -269,3 +272,55 @@ def obtener_movimientos(account_id: int, db: Session = Depends(get_db)):
         )
         for entry, description in rows
     ]
+
+
+# ── Endpoints Fase 4: reversión y auditoría ───────────────────────────────────
+
+@app.post(
+    "/transacciones/{transaction_id}/revertir",
+    status_code=201,
+    response_model=TransaccionResponse,
+    summary="Revertir una transacción",
+)
+def revertir_transaccion(transaction_id: int, db: Session = Depends(get_db)):
+    """
+    Crea una transacción de reversión que anula la original.
+
+    La transacción original **no se borra ni se modifica** (inmutabilidad).
+    La reversión tiene los mismos asientos con montos negados y su campo
+    `reverses_id` apunta a la original.
+
+    - **404** si la transacción no existe.
+    - **409** si la transacción ya fue revertida anteriormente.
+    """
+    try:
+        reversal = reverse_transaction(db, transaction_id)
+        db.flush()
+        db.refresh(reversal)
+        return reversal
+    except ValueError as exc:
+        msg = str(exc)
+        status = 409 if "ya fue revertida" in msg else 404
+        raise HTTPException(status_code=status, detail=msg)
+
+
+@app.get(
+    "/auditoria",
+    response_model=list[AuditLogResponse],
+    summary="Consultar el log de auditoría",
+)
+def consultar_auditoria(
+    transaction_id: int | None = None,
+    evento:         AuditEventType | None = None,
+    limit:          int = 200,
+    db:             Session = Depends(get_db),
+):
+    """
+    Devuelve el log de auditoría, ordenado por fecha ascendente.
+
+    Filtros opcionales:
+    - `transaction_id`: ver solo los eventos de una transacción específica.
+    - `evento`: `transaccion_creada` o `transaccion_revertida`.
+    - `limit`: máximo de registros (default 200).
+    """
+    return get_audit_log(db, transaction_id=transaction_id, evento=evento, limit=limit)

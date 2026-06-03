@@ -17,7 +17,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from modelos import AccountType
+from modelos import AccountType, AuditEventType
 
 
 # ── Request bodies ────────────────────────────────────────────────────────────
@@ -78,7 +78,19 @@ class TransaccionResponse(BaseModel):
     id:          int
     description: str
     entries:     list[EntryResponse]
+    reverses_id: int | None   # Fase 4: NULL = normal; int = es reversión de esa txn
     created_at:  datetime
+
+
+class AuditLogResponse(BaseModel):
+    """Entrada del log de auditoría."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id:             int
+    evento:         AuditEventType
+    transaction_id: int | None
+    detalle:        str
+    created_at:     datetime
 
 
 class CuentaResponse(BaseModel):

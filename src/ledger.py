@@ -32,7 +32,7 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, select, func
 from sqlalchemy.orm import Session, sessionmaker
 
-from modelos import Account, AccountType, Base, Entry, Transaction
+from modelos import Account, AccountType, AuditEventType, AuditLog, Base, Entry, Transaction
 
 load_dotenv()
 
@@ -229,6 +229,9 @@ def record_transaction(
             amount         = amount,
         ))
 
+    # ── 6. Audit log — registro automático ────────────────────────────────────
+    _log_audit(session, AuditEventType.TRANSACCION_CREADA, txn.id, description)
+
     return txn
 
 
@@ -243,3 +246,117 @@ def get_balance(session: Session, account_id: int) -> Decimal:
     ).scalar()
 
     return Decimal(str(result)) if result is not None else ZERO
+
+
+# ── Auditoría (Fase 4) ────────────────────────────────────────────────────────
+
+def _log_audit(
+    session:        Session,
+    evento:         AuditEventType,
+    transaction_id: int,
+    detalle:        str,
+) -> AuditLog:
+    """
+    Registra un evento en el log de auditoría.
+    Función interna — se llama automáticamente desde record_transaction
+    y reverse_transaction. No se debe llamar directamente desde fuera.
+    """
+    entry = AuditLog(
+        evento=evento,
+        transaction_id=transaction_id,
+        detalle=detalle,
+    )
+    session.add(entry)
+    session.flush()
+    return entry
+
+
+def reverse_transaction(session: Session, original_id: int) -> Transaction:
+    """
+    Crea una transacción de reversión para anular la transacción original.
+
+    La transacción original NO se modifica ni se borra (inmutabilidad).
+    La reversión tiene los mismos asientos pero con montos negados,
+    y su campo reverses_id apunta a la original.
+
+    Genera tres entradas en el audit log:
+      - TRANSACCION_CREADA    para la reversión (vía record_transaction)
+      - TRANSACCION_REVERTIDA para la original
+
+    Raises:
+        ValueError: si la transacción original no existe.
+        ValueError: si la transacción ya fue revertida anteriormente.
+                    (garantizado también por UNIQUE constraint en reverses_id)
+    """
+    # ── Buscar la transacción original ────────────────────────────────────────
+    original = session.get(Transaction, original_id)
+    if original is None:
+        raise ValueError(f"No existe la transacción con id={original_id}.")
+
+    # ── Verificar que no fue revertida ya ─────────────────────────────────────
+    ya_revertida = session.execute(
+        select(Transaction).where(Transaction.reverses_id == original_id)
+    ).scalar_one_or_none()
+
+    if ya_revertida is not None:
+        raise ValueError(
+            f"La transacción #{original_id} ya fue revertida "
+            f"(ver reversión #{ya_revertida.id})."
+        )
+
+    # ── Cargar los entries originales ─────────────────────────────────────────
+    entries_originales = session.execute(
+        select(Entry).where(Entry.transaction_id == original_id)
+    ).scalars().all()
+
+    if not entries_originales:
+        raise ValueError(
+            f"La transacción #{original_id} no tiene asientos; "
+            "no se puede revertir."
+        )
+
+    # ── Crear la transacción de reversión ─────────────────────────────────────
+    # Los asientos tienen los mismos account_id pero montos negados.
+    # No se validan fondos: las reversiones siempre cuadran por construcción.
+    reversal = record_transaction(
+        session,
+        description = f"REVERSIÓN de transacción #{original_id}: {original.description}",
+        entries     = [
+            {"account_id": e.account_id, "amount": -Decimal(str(e.amount))}
+            for e in entries_originales
+        ],
+        validar_fondos = False,   # innecesario: -(-x) + (-x) = 0 siempre
+    )
+
+    # ── Marcar la reversión con el id de la original ──────────────────────────
+    reversal.reverses_id = original_id
+    session.flush()
+
+    # ── Audit: registrar que la ORIGINAL fue revertida ────────────────────────
+    _log_audit(
+        session,
+        AuditEventType.TRANSACCION_REVERTIDA,
+        original_id,
+        f"Revertida por transacción #{reversal.id}",
+    )
+
+    return reversal
+
+
+def get_audit_log(
+    session:        Session,
+    transaction_id: int | None = None,
+    evento:         AuditEventType | None = None,
+    limit:          int = 200,
+) -> list[AuditLog]:
+    """
+    Devuelve entradas del log de auditoría, ordenadas por fecha ascendente.
+    Filtra opcionalmente por transaction_id y/o tipo de evento.
+    """
+    q = select(AuditLog).order_by(AuditLog.created_at)
+    if transaction_id is not None:
+        q = q.where(AuditLog.transaction_id == transaction_id)
+    if evento is not None:
+        q = q.where(AuditLog.evento == evento)
+    q = q.limit(limit)
+    return list(session.execute(q).scalars().all())
