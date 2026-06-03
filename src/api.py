@@ -29,7 +29,11 @@ from sqlalchemy.orm import Session, sessionmaker, selectinload
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+from dotenv import load_dotenv
+load_dotenv()
+
 from ledger import (
+    InsufficientFundsError,
     TransactionImbalanceError,
     create_account,
     engine,
@@ -178,7 +182,11 @@ def obtener_cuenta(account_id: int, db: Session = Depends(get_db)):
     response_model=TransaccionResponse,
     summary="Registrar una transacción",
 )
-def crear_transaccion(body: TransaccionCreate, db: Session = Depends(get_db)):
+def crear_transaccion(
+    body:            TransaccionCreate,
+    validar_fondos:  bool = False,
+    db:              Session = Depends(get_db),
+):
     """
     Registra una transacción con sus asientos.
 
@@ -188,17 +196,23 @@ def crear_transaccion(body: TransaccionCreate, db: Session = Depends(get_db)):
     - **422** si los asientos no suman cero (con detalle de la diferencia).
     - **422** si algún `account_id` no existe.
     - **422** si hay menos de 2 asientos.
+    - **422** (InsufficientFunds) si `validar_fondos=true` y alguna cuenta
+      quedaría con saldo negativo (bloqueo SELECT FOR UPDATE aplicado).
     """
     entries_raw = [
         {"account_id": e.account_id, "amount": e.amount}
         for e in body.entries
     ]
     try:
-        txn = record_transaction(db, body.description, entries_raw)
+        txn = record_transaction(
+            db, body.description, entries_raw,
+            validar_fondos=validar_fondos,
+        )
         db.flush()
-        # Cargar los entries para la respuesta (están en la sesión actual)
         db.refresh(txn)
         return txn
+    except InsufficientFundsError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     except TransactionImbalanceError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     except ValueError as exc:

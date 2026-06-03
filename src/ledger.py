@@ -1,49 +1,71 @@
 """
 ledger.py — Núcleo contable: doble entrada, validaciones y saldos.
 
-Funciones públicas:
-  init_db()            → crea las tablas si no existen
-  get_session()        → contexto de sesión SQLAlchemy
-  create_account(...)  → crea una cuenta contable
-  record_transaction(...)→ valida y registra una transacción
-  get_balance(...)     → saldo actual de una cuenta
+Fase 3 — tres adiciones sobre Fase 2:
 
-Invariante central:
-  record_transaction rechaza con TransactionImbalanceError si
-  sum(entry.amount) ≠ 0. Esta comprobación ocurre ANTES de tocar
-  la base de datos: o todo entra, o nada entra.
+  1. DATABASE_URL desde variable de entorno (.env).
+     Fase 1-2: "sqlite:///ledger.db"
+     Fase 3+:  "postgresql://localhost/ledger"
+     Cambiar la URL es el único cambio de configuración necesario.
 
-Sobre la migración a PostgreSQL (Fase 3):
-  Solo hay que cambiar DATABASE_URL. El resto del código es idéntico.
-  SQLAlchemy abstrae el motor; los bloqueos FOR UPDATE se agregan en Fase 3.
+  2. SELECT FOR UPDATE — bloqueos a nivel de fila en PostgreSQL.
+     Cuando se registra una transacción, se bloquean todas las filas
+     de Account involucradas antes de leer saldos o insertar entries.
+     Las cuentas se bloquean en ORDEN ASCENDENTE DE ID para evitar
+     deadlocks: si dos transacciones compiten por las mismas cuentas,
+     la que llegue primero bloquea y la otra espera; nunca se trabarán
+     mutuamente porque ambas piden los bloqueos en el mismo orden.
+
+  3. validar_fondos — verificación anti-sobregiro.
+     Cuando es True, record_transaction verifica (con los datos ya
+     bloqueados) que ninguna cuenta quede con saldo negativo después
+     de aplicar los asientos. Si alguna quedaría negativa, lanza
+     InsufficientFundsError antes de tocar la DB.
 """
 
+import os
 from contextlib import contextmanager
 from decimal import Decimal
 from typing import Generator
 
+from dotenv import load_dotenv
 from sqlalchemy import create_engine, select, func
 from sqlalchemy.orm import Session, sessionmaker
 
 from modelos import Account, AccountType, Base, Entry, Transaction
 
-# ── Configuración de la base de datos ────────────────────────────────────────
-# Fase 1: SQLite local.
-# Fase 3: cambiar por "postgresql+psycopg2://user:pass@host/db"
-DATABASE_URL = "sqlite:///ledger.db"
+load_dotenv()
 
-engine       = create_engine(DATABASE_URL, echo=False)
+# ── Configuración de la base de datos ────────────────────────────────────────
+# Fase 3: leído de .env para poder cambiar entre SQLite (dev) y PostgreSQL.
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://localhost/ledger")
+
+engine = create_engine(
+    DATABASE_URL,
+    echo=False,
+    # Pool sizing para el test de concurrencia (100 hilos simultáneos):
+    # pool_size=20 conexiones permanentes + max_overflow=30 bajo demanda = 50 total.
+    # SQLite ignora estos parámetros; PostgreSQL los usa.
+    pool_size=20,
+    max_overflow=30,
+    pool_pre_ping=True,   # verifica la conexión antes de usarla
+)
 _SessionFactory = sessionmaker(bind=engine, expire_on_commit=False)
 
 ZERO = Decimal("0")
 
 
-# ── Error específico del ledger ───────────────────────────────────────────────
+# ── Errores específicos del ledger ────────────────────────────────────────────
 
 class TransactionImbalanceError(ValueError):
+    """Los asientos de la transacción no suman cero."""
+    pass
+
+
+class InsufficientFundsError(ValueError):
     """
-    Excepción lanzada cuando los asientos de una transacción no suman cero.
-    Mensaje incluye la suma actual para facilitar el diagnóstico.
+    Un asiento de débito dejaría una cuenta con saldo negativo.
+    Solo se lanza cuando record_transaction se llama con validar_fondos=True.
     """
     pass
 
@@ -60,10 +82,6 @@ def get_session() -> Generator[Session, None, None]:
     """
     Context manager que abre una sesión y la confirma (commit) al salir,
     o hace rollback si ocurre una excepción.
-
-    Uso:
-        with get_session() as session:
-            account = create_account(session, "CAJA", "Caja", AccountType.ASSET)
     """
     session = _SessionFactory()
     try:
@@ -99,45 +117,46 @@ def create_account(
 
     account = Account(code=code, name=name, account_type=account_type)
     session.add(account)
-    session.flush()   # asigna el id sin hacer commit
+    session.flush()
     return account
 
 
 def record_transaction(
-    session:     Session,
-    description: str,
-    entries:     list[dict],
+    session:         Session,
+    description:     str,
+    entries:         list[dict],
+    validar_fondos:  bool = False,
 ) -> Transaction:
     """
     Valida y registra una transacción con sus asientos.
 
     Parámetros:
-        entries: lista de dicts {"account_id": int, "amount": Decimal | str | int}
-                 El amount puede ser positivo o negativo.
-
-    La regla de oro: sum(entry["amount"]) DEBE ser exactamente 0.
-    Si no cuadra, lanza TransactionImbalanceError ANTES de tocar la DB.
+        entries:        lista de dicts {"account_id": int, "amount": Decimal | str | int}
+        validar_fondos: si True, verifica que ninguna cuenta quede negativa.
+                        Requiere SELECT FOR UPDATE (PostgreSQL).
 
     Raises:
-        ValueError:                 si hay menos de 2 asientos o montos inválidos.
-        TransactionImbalanceError:  si los asientos no suman cero.
-        ValueError:                 si algún account_id no existe.
+        ValueError:                si hay < 2 asientos o montos inválidos.
+        TransactionImbalanceError: si los asientos no suman cero.
+        ValueError:                si algún account_id no existe.
+        InsufficientFundsError:    si validar_fondos=True y alguna cuenta
+                                   quedaría con saldo negativo.
     """
-    # ── Mínimo de asientos ────────────────────────────────────────────────────
+    # ── 1. Mínimo de asientos ─────────────────────────────────────────────────
     if len(entries) < 2:
         raise ValueError(
             f"Una transacción requiere al menos 2 asientos; "
             f"se recibieron {len(entries)}."
         )
 
-    # ── Convertir a Decimal y validar ─────────────────────────────────────────
+    # ── 2. Convertir a Decimal y validar suma-cero ───────────────────────────
     amounts: list[Decimal] = []
     for i, e in enumerate(entries):
         try:
             amount = Decimal(str(e["amount"]))
         except Exception as exc:
             raise ValueError(
-                f"Monto inválido en el asiento {i}: {e.get('amount')!r} → {exc}"
+                f"Monto inválido en asiento {i}: {e.get('amount')!r} → {exc}"
             )
         amounts.append(amount)
 
@@ -154,21 +173,59 @@ def record_transaction(
             f"  Diferencia: {total:+.2f}"
         )
 
-    # ── Verificar que todas las cuentas existen ───────────────────────────────
-    for e in entries:
-        account_id = e.get("account_id")
-        if session.get(Account, account_id) is None:
-            raise ValueError(f"No existe la cuenta con id={account_id}.")
+    # ── 3. SELECT FOR UPDATE — bloquear cuentas ───────────────────────────────
+    # Bloqueamos todas las filas de Account involucradas ANTES de leer saldos
+    # o insertar entries. Esto serializa las transacciones concurrentes sobre
+    # las mismas cuentas.
+    #
+    # ORDEN ASCENDENTE DE ID — prevención de deadlocks:
+    # Si la transacción A bloquea cuenta 1 luego 2, y la transacción B bloquea
+    # cuenta 2 luego 1, pueden trabarse mutuamente. Al bloquear siempre en el
+    # mismo orden, la segunda transacción simplemente espera a la primera.
+    account_ids_unicos = sorted({int(e["account_id"]) for e in entries})
 
-    # ── Insertar transaction + entries atómicamente ───────────────────────────
+    cuentas_bloqueadas: dict[int, Account] = {}
+    for aid in account_ids_unicos:
+        cuenta = session.execute(
+            select(Account).where(Account.id == aid).with_for_update()
+        ).scalar_one_or_none()
+        if cuenta is None:
+            raise ValueError(f"No existe la cuenta con id={aid}.")
+        cuentas_bloqueadas[aid] = cuenta
+
+    # ── 4. Verificar fondos (opcional) ────────────────────────────────────────
+    # Con las cuentas ya bloqueadas, el balance que leemos es el "verdadero"
+    # balance en este momento — ningún otro hilo puede modificarlo hasta que
+    # hagamos commit.
+    if validar_fondos:
+        # Calcular el movimiento neto por cuenta en esta transacción
+        movimiento_neto: dict[int, Decimal] = {}
+        for e, a in zip(entries, amounts):
+            aid = int(e["account_id"])
+            movimiento_neto[aid] = movimiento_neto.get(aid, ZERO) + a
+
+        for aid, movimiento in movimiento_neto.items():
+            if movimiento < ZERO:   # solo nos importan los débitos
+                balance_actual     = get_balance(session, aid)
+                balance_proyectado = balance_actual + movimiento
+                if balance_proyectado < ZERO:
+                    cuenta = cuentas_bloqueadas[aid]
+                    raise InsufficientFundsError(
+                        f"Fondos insuficientes en '{cuenta.code}' (id={aid}): "
+                        f"saldo ${balance_actual:.2f}, "
+                        f"movimiento {movimiento:+.2f}, "
+                        f"proyectado ${balance_proyectado:.2f} (no puede ser negativo)."
+                    )
+
+    # ── 5. Insertar transaction + entries atómicamente ────────────────────────
     txn = Transaction(description=description)
     session.add(txn)
-    session.flush()   # obtener txn.id
+    session.flush()
 
     for e, amount in zip(entries, amounts):
         session.add(Entry(
             transaction_id = txn.id,
-            account_id     = e["account_id"],
+            account_id     = int(e["account_id"]),
             amount         = amount,
         ))
 
