@@ -1,0 +1,172 @@
+/* ── Design System ──────────────────────────────────────────── */
+:root {
+  --bg:        #F3F4F6;
+  --surface:   #FFFFFF;
+  --surface2:  #F9FAFB;
+  --border:    #E5E7EB;
+  --border2:   #D1D5DB;
+  --text:      #111827;
+  --muted:     #6B7280;
+  --muted2:    #9CA3AF;
+  --accent:    #1D4ED8;
+  --accent-h:  #1E40AF;
+  --success:   #065F46;
+  --success-bg:#ECFDF5;
+  --danger:    #991B1B;
+  --danger-bg: #FEF2F2;
+  --warn:      #92400E;
+  --warn-bg:   #FFFBEB;
+  --radius:    8px;
+  --radius-sm: 5px;
+  --shadow:    0 1px 3px rgba(0,0,0,.07),0 4px 10px rgba(0,0,0,.04);
+  --shadow-sm: 0 1px 2px rgba(0,0,0,.05);
+  --font:      'Inter', system-ui, sans-serif;
+  --mono:      'JetBrains Mono', 'Fira Code', monospace;
+
+  /* Tipos de cuenta */
+  --asset-bg:     #EFF6FF; --asset-fg:     #1E40AF;
+  --liability-bg: #FFF1F2; --liability-fg: #9F1239;
+  --equity-bg:    #F5F3FF; --equity-fg:    #5B21B6;
+  --income-bg:    #ECFDF5; --income-fg:    #065F46;
+  --expense-bg:   #FFFBEB; --expense-fg:   #92400E;
+}
+
+/* ── Reset ──────────────────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body,#root{height:100%}
+body{font-family:var(--font);background:var(--bg);color:var(--text);
+     font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+
+/* ── Layout ─────────────────────────────────────────────────── */
+.app{min-height:100%;display:flex;flex-direction:column}
+.header{background:var(--surface);border-bottom:1px solid var(--border);
+        padding:0 28px;height:56px;display:flex;align-items:center;
+        justify-content:space-between;flex-shrink:0;position:sticky;top:0;z-index:10}
+.header-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px}
+.header-brand svg{color:var(--accent)}
+.header-meta{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--muted)}
+.main{flex:1;padding:24px 28px;display:flex;flex-direction:column;gap:20px;max-width:1200px;margin:0 auto;width:100%}
+
+/* ── Botones ─────────────────────────────────────────────────── */
+.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;
+     border-radius:var(--radius-sm);font-family:var(--font);font-size:13px;
+     font-weight:500;cursor:pointer;border:none;transition:background .12s,transform .08s}
+.btn:active{transform:scale(.97)}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-primary:hover:not(:disabled){background:var(--accent-h)}
+.btn-ghost{background:transparent;color:var(--muted);border:1px solid var(--border)}
+.btn-ghost:hover:not(:disabled){background:var(--bg);color:var(--text)}
+.btn-danger{background:var(--danger-bg);color:var(--danger);border:1px solid #FECACA}
+.btn-danger:hover:not(:disabled){background:#FEE2E2}
+.btn-sm{padding:4px 10px;font-size:12px}
+
+/* ── Card ────────────────────────────────────────────────────── */
+.card{background:var(--surface);border:1px solid var(--border);
+      border-radius:var(--radius);box-shadow:var(--shadow-sm)}
+.card-header{padding:14px 18px;border-bottom:1px solid var(--border);
+             display:flex;align-items:center;justify-content:space-between}
+.card-title{font-size:13px;font-weight:600;text-transform:uppercase;
+            letter-spacing:.6px;color:var(--muted)}
+.card-body{padding:18px}
+
+/* ── Balance General ────────────────────────────────────────── */
+.balance-hero{border-radius:var(--radius);padding:18px 22px;
+              display:flex;align-items:center;justify-content:space-between;
+              flex-wrap:wrap;gap:14px;border:1px solid}
+.balance-hero.balanced{background:var(--success-bg);border-color:#A7F3D0}
+.balance-hero.unbalanced{background:var(--danger-bg);border-color:#FECACA}
+.balance-status{display:flex;align-items:center;gap:10px}
+.balance-icon{font-size:22px}
+.balance-label{font-size:16px;font-weight:700}
+.balance-sum{font-family:var(--mono);font-size:13px}
+.balance-breakdown{display:flex;gap:18px;flex-wrap:wrap}
+.balance-item{text-align:center}
+.balance-item-label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.balance-item-value{font-family:var(--mono);font-size:14px;font-weight:600;margin-top:2px}
+
+/* ── Tabs ────────────────────────────────────────────────────── */
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:20px}
+.tab{padding:9px 16px;font-size:13px;font-weight:500;cursor:pointer;
+     background:none;border:none;border-bottom:2px solid transparent;
+     color:var(--muted);font-family:var(--font);transition:all .12s;margin-bottom:-1px}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+
+/* ── Badge de tipo de cuenta ────────────────────────────────── */
+.type-badge{display:inline-block;padding:2px 8px;border-radius:20px;
+            font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.3px}
+.type-asset    {background:var(--asset-bg);    color:var(--asset-fg)}
+.type-liability{background:var(--liability-bg);color:var(--liability-fg)}
+.type-equity   {background:var(--equity-bg);   color:var(--equity-fg)}
+.type-income   {background:var(--income-bg);   color:var(--income-fg)}
+.type-expense  {background:var(--expense-bg);  color:var(--expense-fg)}
+
+/* ── Badge estado de transacción ────────────────────────────── */
+.txn-badge{display:inline-block;padding:2px 7px;border-radius:4px;
+           font-size:11px;font-weight:600;letter-spacing:.2px}
+.txn-badge-reversal {background:#F5F3FF;color:#5B21B6}
+.txn-badge-reversed {background:#FFF1F2;color:#9F1239}
+
+/* ── Monto financiero ───────────────────────────────────────── */
+.amount{font-family:var(--mono);font-size:13px;font-weight:500}
+.amount-positive{color:#065F46}
+.amount-negative{color:#991B1B}
+.amount-zero    {color:var(--muted2)}
+
+/* ── Tabla básica ────────────────────────────────────────────── */
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{padding:9px 12px;text-align:left;font-size:11px;font-weight:700;
+        text-transform:uppercase;letter-spacing:.6px;color:var(--muted);
+        background:var(--surface2);border-bottom:1px solid var(--border)}
+.tbl td{padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:middle}
+.tbl tr:last-child td{border-bottom:none}
+.tbl tr:hover td{background:var(--bg)}
+.tbl .right{text-align:right}
+
+/* ── Formulario ─────────────────────────────────────────────── */
+.form-group{display:flex;flex-direction:column;gap:4px;margin-bottom:14px}
+.form-label{font-size:12px;font-weight:600;color:var(--text)}
+.form-input{border:1px solid var(--border2);border-radius:var(--radius-sm);
+            padding:8px 10px;font-family:var(--font);font-size:13px;
+            color:var(--text);background:var(--surface);outline:none;transition:border-color .12s}
+.form-input:focus{border-color:var(--accent)}
+.form-select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236B7280' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+             background-repeat:no-repeat;background-position:right 10px center;padding-right:28px}
+
+/* ── Suma en vivo ────────────────────────────────────────────── */
+.sum-indicator{display:flex;align-items:center;gap:10px;padding:10px 14px;
+               border-radius:var(--radius-sm);font-size:13px;font-weight:600;
+               border:1px solid;margin:4px 0 12px}
+.sum-ok  {background:var(--success-bg);border-color:#A7F3D0;color:var(--success)}
+.sum-err {background:var(--danger-bg); border-color:#FECACA;color:var(--danger)}
+.sum-val {font-family:var(--mono)}
+
+/* ── Audit log ───────────────────────────────────────────────── */
+.audit-timeline{display:flex;flex-direction:column;gap:0}
+.audit-item{display:flex;gap:14px;align-items:flex-start;padding:10px 0;
+            border-bottom:1px solid var(--border)}
+.audit-item:last-child{border-bottom:none}
+.audit-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;margin-top:4px}
+.audit-dot-created {background:#3B82F6}
+.audit-dot-reversed{background:#EF4444}
+.audit-body{flex:1}
+.audit-evento{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:var(--muted)}
+.audit-detalle{font-size:13px;color:var(--text);margin-top:1px}
+.audit-time{font-family:var(--mono);font-size:11px;color:var(--muted2)}
+
+/* ── Entry rows en txn ──────────────────────────────────────── */
+.entry-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.entry-row:last-child{margin-bottom:0}
+
+/* ── Error / success banner ─────────────────────────────────── */
+.msg-error  {padding:10px 14px;border-radius:var(--radius-sm);font-size:13px;
+             background:var(--danger-bg);color:var(--danger);border:1px solid #FECACA}
+.msg-success{padding:10px 14px;border-radius:var(--radius-sm);font-size:13px;
+             background:var(--success-bg);color:var(--success);border:1px solid #A7F3D0}
+
+/* ── Spinner ─────────────────────────────────────────────────── */
+@keyframes spin{to{transform:rotate(360deg)}}
+.spinner{width:16px;height:16px;border:2px solid var(--border);
+         border-top-color:var(--accent);border-radius:50%;animation:spin .6s linear infinite}
+.empty{padding:32px;text-align:center;color:var(--muted);font-size:13px}

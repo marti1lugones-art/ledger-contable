@@ -1,10 +1,18 @@
+# Python
 .venv/
 __pycache__/
 *.py[cod]
+
+# Secretos y base de datos
 .env
-.DS_Store
-node_modules/
-frontend/.vite/
 *.db
 ledger.db
 *.sqlite3
+
+# Frontend — build y caché
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# macOS
+.DS_Store
