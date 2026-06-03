@@ -1,7 +1,6 @@
 sqlalchemy>=2.0.0
 
-# Fases siguientes:
-# fastapi>=0.110.0
-# uvicorn>=0.29.0
+fastapi>=0.110.0
+uvicorn>=0.29.0
 # psycopg2-binary>=2.9.0   # driver PostgreSQL (Fase 3)
 # python-dotenv>=1.0.0
